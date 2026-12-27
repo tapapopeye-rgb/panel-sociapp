@@ -62,7 +62,7 @@ async function inicio(){PERM=await rpc('mis_permisos')||[];
 // Dibuja el menú y entrega el contenedor de la sección
 async function ir(seccion){const v=++view,box=div('card');box.style.border=0;box.style.padding=0;
  const menu=[[true,'📊 Resumen',resumen],[true,'👥 Usuarios',usuarios],[puede('reportes'),'⚑ Reportes',reportes],[puede('bloquear')||puede('banear'),'⛔ Sanciones',sanciones],
-  [puede('anuncios'),'📢 Anuncio',anuncio],[admin(),'📲 Versión',version],[admin(),'🔧 Moderadores',moderadores],[admin(),'📜 Historial',historial],[admin(),'🤖 Seguridad',seguridad]];
+  [puede('anuncios'),'📢 Anuncio',anuncio],[admin(),'📲 Versión',version],[admin(),'🔧 Moderadores',moderadores],[admin(),'📜 Historial',historial],[admin(),'🐞 Errores',errores],[admin(),'🛠️ Control',control],[admin(),'📈 Gráficas',graficas],[admin(),'🚫 Filtro',filtro],[admin(),'📜 Textos',textos],[admin(),'👥 Grupos',grupos],[admin(),'🤖 Seguridad',seguridad]];
  app.replaceChildren(E('h1',{textContent:'🛡️ SociApp · Administración'}),E('nav',{},...menu.filter(m=>m[0]).map(([,t,f])=>btn(t,()=>ir(f),f==seccion?'':'g')),btn('Salir',salir)),box);
  const carga=txt('Cargando…','sub');box.append(carga);
  try{const nodos=await seccion();if(v==view)box.replaceChildren(...nodos)}catch(e){if(v==view)box.replaceChildren(txt('No se pudo cargar: '+e.message))}}
@@ -152,6 +152,43 @@ async function version(){const l=await api('/rest/v1/app_version?select=*&order=
    btn(x.forzar?'Dejar de forzar':'Forzar esta versión',async()=>{if(!x.forzar&&!confirm(`Se bloquearán las versiones anteriores a la ${x.version}. ¿Forzar?`))return;
     const r=await api('/rest/v1/app_version?version=eq.'+x.version,{method:'PATCH',body:JSON.stringify({forzar:!x.forzar}),headers:{Prefer:'return=representation'}});
     if(!r?.length)throw Error('Sin permiso. Ejecuta SociApp_v57.sql en Supabase.');ir(version)})))]}
+async function errores(){const l=await api('/rest/v1/errores?select=*&order=creado.desc&limit=200'),n=await nombres(l.map(x=>x.user_id));
+ const g=new Map();for(const x of l){const k=x.version+'|'+x.texto,e=g.get(k)||{...x,veces:0,quien:new Set()};e.veces++;e.quien.add(x.user_id);g.set(k,e)}
+ if(!l.length)return[txt('No hay errores registrados. Si esperabas ver alguno, confirma que ejecutaste SociApp_v58.sql.')];
+ return[btn('🧹 Borrar todos',async()=>{if(!confirm('¿Borrar todos los errores?'))return;await api('/rest/v1/errores?creado=lte.'+new Date().toISOString(),{method:'DELETE'});ir(errores)}),
+  ...[...g.values()].map(x=>card(E('b',{textContent:`v${x.version} · ${x.veces} ${x.veces==1?'vez':'veces'}`}),txt(x.texto),txt([...x.quien].map(n).join(', ')+' · último: '+fecha(x.creado),'sub')))]}
+
+async function control(){const[a]=await api('/rest/v1/ajustes_app?select=*&id=eq.1');if(!a)throw Error('Ejecuta SociApp_v58.sql en Supabase');
+ const caja=(t,v)=>{const i=E('input',{type:'checkbox',checked:v});return[i,E('label',{},i,' '+t)]};
+ const[m,lm]=caja('🛠️ Modo mantenimiento (bloquea la app)',a.mantenimiento),msg=E('input',{placeholder:'Mensaje de mantenimiento',maxLength:200,value:a.mensaje||''});
+ const[v,lv]=caja('🎬 Videos cortos',a.videos),[d,ld]=caja('🔴 Directos',a.directos),[i,li]=caja('✨ SociApp AI',a.ia);
+ return[card(E('h2',{textContent:'Mantenimiento'}),lm,msg),card(E('h2',{textContent:'Funciones encendidas'}),lv,ld,li),
+  txt('Funciona desde la versión 58. Los administradores no quedan bloqueados.','sub'),
+  btn('Guardar cambios',async()=>{if(m.checked&&!a.mantenimiento&&!confirm('¿Bloquear la app para todos los usuarios?'))return;
+   const r=await api('/rest/v1/ajustes_app?id=eq.1',{method:'PATCH',body:JSON.stringify({mantenimiento:m.checked,mensaje:msg.value.trim(),videos:v.checked,directos:d.checked,ia:i.checked}),headers:{Prefer:'return=representation'}});
+   if(!r?.length)throw Error('Sin permiso para cambiar los ajustes');alert('Guardado. Se aplica en cerca de un minuto.');ir(control)},'')]}
+
+async function graficas(){const l=await rpc('admin_graficas');
+ const barras=(t,k)=>{const max=Math.max(1,...l.map(x=>+x[k]));
+  return card(E('h2',{textContent:t+' · '+l.reduce((a,x)=>a+ +x[k],0)+' en 14 días'}),...l.map(x=>{const b=E('div');b.style.cssText=`height:14px;border-radius:4px;background:#d4a437;width:${+x[k]/max*100}%`;
+   const d=txt(x.dia.slice(8)+'/'+x.dia.slice(5,7),'sub');d.style.width='44px';return div('line',d,div('grow',b),txt(x[k]))}))};
+ return[barras('Usuarios nuevos','nuevos'),barras('Publicaciones','publicaciones')]}
+
+async function filtro(){const l=await api('/rest/v1/palabras?select=*&order=palabra'),n=E('input',{placeholder:'Palabra, frase o enlace',className:'grow',maxLength:100});
+ const add=async()=>{const palabra=n.value.trim().toLowerCase();if(!/[\p{L}\p{N}]/u.test(palabra))return;await post('/rest/v1/palabras',{palabra},{Prefer:'resolution=ignore-duplicates'});ir(filtro)};
+ n.onkeydown=e=>{if(e.key=='Enter')add().catch(fail)};
+ return[txt('Se rechazan publicaciones, comentarios y mensajes que las contengan, en todas las versiones de la app.','sub'),div('line',n,btn('Agregar',add,'')),
+  ...l.map(x=>card(div('line',div('grow',x.palabra),btn('Quitar',async()=>{await api('/rest/v1/palabras?palabra=eq.'+encodeURIComponent(x.palabra),{method:'DELETE'});ir(filtro)}))))]}
+
+async function textos(){const l=await api('/rest/v1/textos?select=*');
+ return[txt('Se ven en la app desde la versión 59. Si dejas un texto vacío, se muestra el original.','sub'),
+  ...[['legal','Condiciones y Privacidad'],['ayuda','Ayuda y Soporte']].map(([clave,t])=>{const a=E('textarea',{rows:12,value:l.find(x=>x.clave==clave)?.contenido||''});
+   a.style.cssText='font:inherit;padding:10px;border-radius:12px;background:#17161a;color:#f4f0e6';
+   return card(E('h2',{textContent:t}),a,btn('Guardar',async()=>{await post('/rest/v1/textos?on_conflict=clave',{clave,contenido:a.value.trim()},{Prefer:'resolution=merge-duplicates'});alert('Guardado')},''))})]}
+
+async function grupos(){const l=await rpc('admin_grupos');
+ return l.length?l.map(g=>card(E('b',{textContent:g.nombre}),txt('Dueño: '+(g.dueno||'Sin nombre')+' · '+g.miembros+' miembros','sub'),btn('🗑 Borrar grupo',async()=>{if(!confirm(`¿Borrar el grupo "${g.nombre}" y todos sus mensajes? No se puede deshacer.`))return;await rpc('admin_borrar_grupo',{g:g.id});ir(grupos)}))):[txt('No hay grupos.')]}
+
 async function moderadores(){const l=await api('/rest/v1/moderadores?select=*'),n=await nombres(l.map(x=>x.user_id));
  return[txt('Para agregar uno: Usuarios → Gestionar → Permisos de moderador.','sub'),...l.map(x=>card(E('b',{textContent:n(x.user_id)}),txt((x.permisos||[]).map(p=>PERMISOS[p]||p).join(', '),'sub'),btn('Editar permisos',()=>ir(permisos(x.user_id,n(x.user_id))))))]}
 
