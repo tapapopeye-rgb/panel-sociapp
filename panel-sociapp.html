@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>SociApp · Administración</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#0a0a0b;color:#f4f0e6;font:15px system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+h1{color:#f6c85f;font-size:22px;margin:8px 0}h2{font-size:17px;margin:12px 0 0}
+input,select,button{font:inherit;padding:10px 12px;border-radius:12px;border:1px solid #3a3425;background:#17161a;color:#f4f0e6;max-width:100%}
+button{cursor:pointer;background:#d4a437;color:#000;font-weight:bold;border:0}button.g{background:#1d1c20;color:#f4f0e6;border:1px solid #6b531c}button:disabled{opacity:.5}
+nav,.line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1;min-width:160px}
+.card{border:1px solid #2e2a20;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}.stats b{font-size:28px;color:#f6c85f}
+.sub{color:#9a968c;font-size:13px}img.pic,video.pic{max-width:100%;max-height:320px;border-radius:12px;align-self:flex-start}
+.av{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#221d10}
+</style></head><body><main id="app"></main>
+<script>
+const URL_SB='https://oulyinsmkgegojyobril.supabase.co',KEY='sb_publishable_OvDW0Efj1-uTYqLPwypCTA_h3ZJJYW9';
+const app=document.getElementById('app');
+let s=null,PERM=[],view=0;
+try{s=JSON.parse(sessionStorage.s||'null')}catch(e){}
+const E=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const div=(c,...k)=>E('div',{className:c},...k);
+const txt=(t,c='')=>E('div',{className:c,textContent:t??''});
+const fail=e=>alert(e.message);
+const btn=(t,f,c='g')=>E('button',{textContent:t,className:c,onclick:async ev=>{const b=ev.target;b.disabled=true;try{await f()}catch(e){fail(e)}b.disabled=false}});
+const card=(...k)=>div('card',...k);
+const save=d=>{s=d;sessionStorage.s=JSON.stringify(d)};
+function salir(){s=null;PERM=[];delete sessionStorage.s;login()}
+async function api(path,o={},retry=true){
+ const h={apikey:KEY,'Content-Type':'application/json',...o.headers};if(s)h.Authorization='Bearer '+s.access_token;
+ const r=await fetch(URL_SB+path,{...o,headers:h});
+ if(r.status==401&&s&&retry){const t=await fetch(URL_SB+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:s.refresh_token})});
+  if(t.ok){save(await t.json());return api(path,o,false)}salir();throw Error('Sesión vencida')}
+ const x=await r.text(),d=x?JSON.parse(x):null;if(!r.ok)throw Error(d?.msg||d?.message||d?.error_description||'Error '+r.status);return d}
+const post=(p,b,h)=>api(p,{method:'POST',body:JSON.stringify(b),headers:h});
+const rpc=(f,a={})=>post('/rest/v1/rpc/'+f,a);
+const puede=p=>PERM.includes('admin')||PERM.includes(p);
+const admin=()=>PERM.includes('admin');
+const fecha=d=>d?new Date(d).toLocaleString('es'):'';
+const hasta=x=>x.hasta?'hasta '+fecha(x.hasta):'permanente';
+const vigente=x=>!x.hasta||new Date(x.hasta)>new Date();
+const NOMBRES={ban:'Baneo total',mensajes:'Mensajes bloqueados',audios:'Audios bloqueados',publicar:'Publicar bloqueado',comentar:'Comentar bloqueado'};
+const PERMISOS={bloquear:'Bloqueos temporales',banear:'Baneos y bloqueos permanentes',contenido:'Borrar publicaciones y comentarios',reportes:'Ver y descartar reportes',insignias:'Verificado y etiquetas',perfiles:'Limpiar perfiles',anuncios:'Anuncio global',estadisticas:'Estadísticas'};
+const foto=(src,c='pic')=>src&&/^(data:image\/|https:)/.test(src)?E('img',{src,className:c}):'';
+async function nombres(ids){ids=[...new Set(ids.filter(Boolean))];const l=ids.length?await api(`/rest/v1/profiles?select=id,name&id=in.(${ids})`):[];return id=>l.find(u=>u.id==id)?.name||'Alguien'}
+async function firmar(bucket,path){const d=await post(`/storage/v1/object/sign/${bucket}/${path}`,{expiresIn:600});return URL_SB+'/storage/v1'+d.signedURL}
+async function medio(bucket,path,tipo){const url=await firmar(bucket,path);
+ if(tipo?.startsWith('video/')||/\.(mp4|webm|mov|3gp|mkv)$/i.test(path))return E('video',{className:'pic',src:url,controls:true});
+ if(tipo?.startsWith('image/')||/\.(jpe?g|png|gif|webp)$/i.test(path))return E('img',{className:'pic',src:url});
+ return E('a',{href:url,textContent:'📄 Abrir archivo',target:'_blank',rel:'noopener'})}
+
+function login(){view++;
+ const c=E('input',{type:'email',placeholder:'Correo de administrador'}),p=E('input',{type:'password',placeholder:'Contraseña'});
+ const go=btn('Entrar',async()=>{save(await post('/auth/v1/token?grant_type=password',{email:c.value.trim(),password:p.value}));await inicio()},'');
+ p.onkeydown=e=>{if(e.key=='Enter')go.click()};
+ app.replaceChildren(E('h1',{textContent:'🛡️ SociApp · Administración'}),c,p,go)}
+
+async function inicio(){PERM=await rpc('mis_permisos')||[];
+ if(!PERM.length){salir();throw Error('Esta cuenta no es administradora ni moderadora')}
+ ir(resumen)}
+
+// Dibuja el menú y entrega el contenedor de la sección
+async function ir(seccion){const v=++view,box=div('card');box.style.border=0;box.style.padding=0;
+ const menu=[[true,'📊 Resumen',resumen],[true,'👥 Usuarios',usuarios],[puede('reportes'),'⚑ Reportes',reportes],[puede('bloquear')||puede('banear'),'⛔ Sanciones',sanciones],
+  [puede('anuncios'),'📢 Anuncio',anuncio],[admin(),'📲 Versión',version],[admin(),'🔧 Moderadores',moderadores],[admin(),'📜 Historial',historial],[admin(),'🤖 Seguridad',seguridad]];
+ app.replaceChildren(E('h1',{textContent:'🛡️ SociApp · Administración'}),E('nav',{},...menu.filter(m=>m[0]).map(([,t,f])=>btn(t,()=>ir(f),f==seccion?'':'g')),btn('Salir',salir)),box);
+ const carga=txt('Cargando…','sub');box.append(carga);
+ try{const nodos=await seccion();if(v==view)box.replaceChildren(...nodos)}catch(e){if(v==view)box.replaceChildren(txt('No se pudo cargar: '+e.message))}}
+
+async function resumen(){if(!puede('estadisticas'))return[txt('Elige una sección del menú.')];
+ const st=await rpc('admin_stats');return[div('stats',...Object.entries(st).map(([k,n])=>card(E('b',{textContent:n}),txt(k,'sub'))))]}
+
+async function usuarios(){const q=E('input',{placeholder:'Buscar por nombre',className:'grow'}),res=div('card');res.style.border=0;res.style.padding=0;
+ let turno=0;const buscar=async()=>{const n=++turno,t=q.value.trim();
+  const l=await api('/rest/v1/profiles?select=id,name,avatar,bio&order=name&limit=100'+(t?'&name=ilike.'+encodeURIComponent('*'+t+'*'):''));if(n!=turno)return;
+  res.replaceChildren(...l.map(u=>card(div('line',foto(u.avatar,'av'),div('grow',E('b',{textContent:u.name}),txt(u.bio,'sub')),btn('Gestionar',()=>ir(usuario(u.id)))))),...(l.length?[]:[txt('Sin resultados.')]))};
+ q.onkeydown=e=>{if(e.key=='Enter')buscar().catch(fail)};await buscar();
+ return[div('line',q,btn('Buscar',buscar,'')),res]}
+
+const usuario=id=>async function ficha(){
+ const lista=p=>api(p).catch(()=>[]),re=()=>ir(ficha);
+ const[[u],san,ver,et,pre,posts,com,rk]=await Promise.all([api('/rest/v1/profiles?select=id,name,avatar,bio&id=eq.'+id),lista('/rest/v1/sanciones?select=*&order=id.desc&user_id=eq.'+id),
+  lista('/rest/v1/verificados?select=user_id&user_id=eq.'+id),lista('/rest/v1/menciones?select=*&user_id=eq.'+id),lista('/rest/v1/premium?select=user_id&user_id=eq.'+id),
+  puede('contenido')?rpc('admin_posts',{u:id}):[],puede('contenido')?rpc('admin_comentarios',{u:id}):[],admin()?rpc('ranking').catch(()=>[]):[]]);
+ if(!u)return[txt('Ese usuario ya no existe.')];
+ const out=[card(div('line',foto(u.avatar,'av'),div('grow',E('b',{textContent:u.name+(ver.length?' ✅':'')+(pre.length?' 👑':'')}),txt(u.bio,'sub'),txt(id,'sub'))))];
+ if(puede('insignias')){
+  const t=et[0]||{texto:'',emoji:'👑',descripcion:'',color1:'#ffdc7a',color2:'#c8941a',color_texto:'#000000'};
+  const texto=E('input',{value:t.texto,maxLength:20,placeholder:'Etiqueta (ej. VIP)'}),emoji=E('input',{value:t.emoji||'',maxLength:8,placeholder:'Emoji'}),desc=E('input',{value:t.descripcion||'',maxLength:100,placeholder:'Descripción'});
+  const[c1,c2,ct]=[t.color1,t.color2,t.color_texto].map(value=>E('input',{type:'color',value}));
+  const guardar=async quitar=>{if(!quitar&&!texto.value.trim())throw Error('Escribe el texto de la etiqueta');await rpc('admin_etiqueta',{u:id,t:quitar?'':texto.value.trim(),e:emoji.value.trim(),c1:c1.value,c2:c2.value,ct:ct.value,d:desc.value.trim()});re()};
+  out.push(card(E('h2',{textContent:'Insignias'}),btn(ver.length?'Quitar verificado':'✅ Verificar',async()=>{await rpc('admin_verificar',{u:id,si:!ver.length});re()}),
+   texto,emoji,desc,div('line','Colores y texto:',c1,c2,ct),div('line',btn('Guardar etiqueta',()=>guardar(false),''),btn('Quitar etiqueta',()=>guardar(true)))))}
+ if(admin()){const pts=Number(rk.find(r=>r.id==id)?.puntos||0),n=E('input',{type:'number',placeholder:'Puntos'});
+  const dar=async d=>{d=Math.trunc(d);if(!d)return;await rpc('admin_puntos',{u:id,n:d});re()};
+  out.push(card(E('h2',{textContent:'Premium y puntos · '+pts+' pts'}),btn(pre.length?'Quitar Premium':'👑 Activar Premium',async()=>{await rpc('admin_premium',{u:id,activo:!pre.length});re()}),
+   div('line',n,btn('➕ Sumar',()=>dar(+n.value)),btn('➖ Restar',()=>dar(-n.value)))))}
+ if(puede('bloquear')||puede('banear')){
+  const tipo=E('select',{},...Object.entries(NOMBRES).filter(([k])=>k!='ban'||puede('banear')).map(([value,textContent])=>E('option',{value,textContent})));
+  const dur=E('select',{},...[[1,'1 hora'],[24,'1 día'],[72,'3 días'],[168,'7 días'],[720,'30 días'],[0,'Permanente']].filter(([h])=>h||puede('banear')).map(([value,textContent])=>E('option',{value,textContent})));
+  const razon=E('input',{placeholder:'Motivo',maxLength:200});
+  out.push(card(E('h2',{textContent:'Sancionar'}),tipo,dur,razon,btn('⛔ Aplicar sanción',async()=>{const horas=+dur.value;
+    if(!confirm(`${u.name}: ${NOMBRES[tipo.value]}, ${dur.selectedOptions[0].textContent}. ¿Aplicar?`))return;await rpc('admin_sancionar',{u:id,t:tipo.value,horas,razon:razon.value.trim()});re()},''),
+   ...san.filter(vigente).map(x=>div('line',div('grow',NOMBRES[x.tipo]+' · '+hasta(x)+' · '+(x.motivo||'')),btn('Quitar',async()=>{await rpc('admin_perdonar',{sid:x.id});re()})))))}
+ if(puede('perfiles'))out.push(btn('🧹 Limpiar nombre, foto y biografía',async()=>{if(confirm('¿Borrar el nombre, foto y biografía de '+u.name+'?')){await rpc('admin_limpiar_perfil',{u:id});re()}}));
+ if(puede('contenido')){
+  out.push(E('h2',{textContent:'Publicaciones'}),...posts.map(x=>{const c=card(txt((x.story?'Historia · ':'')+fecha(x.created_at),'sub'),txt(x.body),foto(x.image));
+    c.append(btn('🗑 Borrar',async()=>{if(confirm('¿Borrar publicación?')){await rpc('admin_borrar_post',{p:x.id});re()}}));adjunto(c,x.id);return c}));
+  out.push(E('h2',{textContent:'Comentarios'}),...com.map(x=>card(txt(x.body),btn('🗑 Borrar',async()=>{if(confirm('¿Borrar comentario?')){await rpc('admin_borrar_comentario',{c:x.id});re()}}))))}
+ if(admin())out.push(btn('🔧 Permisos de moderador',()=>ir(permisos(id,u.name))));
+ return out};
+
+// Video o foto adjunta de una publicación
+function adjunto(c,id){rpc('admin_media',{p:id}).then(async l=>{if(l[0]?.media)c.append(await medio('media',l[0].media,l[0].media_type))}).catch(()=>{})}
+
+async function reportes(){
+ const[posts,users]=await Promise.all([rpc('admin_reportes'),api('/rest/v1/reportes_usuarios?select=*&estado=eq.pendiente&order=id.desc&limit=50')]);
+ const n=await nombres(users.flatMap(x=>[x.reporter,x.reported]));
+ const marcar=(x,estado)=>async()=>{await api('/rest/v1/reportes_usuarios?id=eq.'+x.id,{method:'PATCH',body:JSON.stringify({estado})});ir(reportes)};
+ return[E('h2',{textContent:'Publicaciones reportadas'}),...posts.map(x=>{const c=card(E('b',{textContent:x.autor||'Sin nombre'}),txt('Motivo: '+x.reason,'sub'),txt(x.body),foto(x.image));
+    c.append(div('line',btn('🗑 Borrar publicación',async()=>{if(confirm('¿Borrar publicación?')){await rpc('admin_borrar_post',{p:x.post_id});ir(reportes)}},''),btn('Ver autor',()=>ir(usuario(x.author))),btn('Descartar',async()=>{await rpc('admin_descartar',{r:x.id});ir(reportes)})));adjunto(c,x.post_id);return c}),
+  ...(posts.length?[]:[txt('No hay reportes.','sub')]),
+  E('h2',{textContent:'Usuarios reportados'}),...users.map(x=>{const pruebas=div('line');
+    (x.pruebas||[]).forEach((p,i)=>pruebas.append(btn('📎 Prueba '+(i+1),async()=>{pruebas.append(await medio('pruebas',p))})));
+    return card(E('b',{textContent:'Reportado: '+n(x.reported)}),txt('Por: '+n(x.reporter)+' · '+fecha(x.creado),'sub'),txt('Motivo: '+x.motivo),txt(x.detalle),pruebas,
+     div('line',btn('Gestionar usuario',()=>ir(usuario(x.reported))),btn('✅ Resuelto',marcar(x,'resuelto'),''),btn('Descartar',marcar(x,'descartado'))))}),
+  ...(users.length?[]:[txt('No hay reportes.','sub')])]}
+
+async function sanciones(){const l=(await api('/rest/v1/sanciones?select=*&order=id.desc&limit=200')).filter(vigente),n=await nombres(l.map(x=>x.user_id));
+ return l.length?l.map(x=>card(E('b',{textContent:n(x.user_id)+' · '+NOMBRES[x.tipo]}),txt(hasta(x)+' · '+(x.motivo||''),'sub'),btn('Quitar sanción',async()=>{await rpc('admin_perdonar',{sid:x.id});ir(sanciones)}))):[txt('Nadie está sancionado.')]}
+
+async function anuncio(){const[a]=await api('/rest/v1/anuncios?select=texto').catch(()=>[]);const t=E('input',{placeholder:'Mensaje para todos',maxLength:200,value:a?.texto||''});
+ return[t,div('line',btn('📢 Publicar',async()=>{if(!t.value.trim())return;await rpc('admin_anunciar',{t:t.value.trim()});alert('Publicado')},''),btn('Quitar anuncio',async()=>{await rpc('admin_anunciar',{t:''});t.value='';alert('Quitado')}))]}
+
+async function version(){const l=await api('/rest/v1/app_version?select=*&order=version.desc&limit=10');
+ const n=E('input',{type:'number',placeholder:'Número de versión',value:l[0]?l[0].version+1:57});
+ const apk=E('input',{type:'file',accept:'.apk'}),u=E('input',{type:'url',placeholder:'…o pega un enlace https al APK'});
+ const fz=E('input',{type:'checkbox'}),estado=txt('','sub');
+ const publicar=btn('🚀 Publicar actualización',async()=>{const num=Math.trunc(+n.value),a=apk.files[0];let url=u.value.trim(),forzar=fz.checked;
+   if(!(num>0))throw Error('Escribe el número de versión');
+   if(a&&!/\.apk$/i.test(a.name))throw Error('El archivo debe ser un .apk');
+   if(!a&&!url.startsWith('https://'))throw Error('Elige el APK o pega un enlace https');
+   if(!confirm(forzar?`Todos los que tengan una versión menor a ${num} quedarán BLOQUEADOS hasta actualizar. ¿Ya probaste que este APK es la versión ${num}?`:`¿Avisar de la versión ${num}?`))return;
+   if(a){estado.textContent='Subiendo APK…';const path=`SociApp-v${num}-${Date.now()}.apk`;
+    try{await api('/storage/v1/object/apk/'+path,{method:'POST',body:a,headers:{'Content-Type':'application/vnd.android.package-archive'}})}finally{estado.textContent=''}
+    url=URL_SB+'/storage/v1/object/public/apk/'+path+'?download=SociApp.apk'}
+   const hay=await api('/rest/v1/app_version?select=version&version=eq.'+num);
+   await api('/rest/v1/app_version'+(hay.length?'?version=eq.'+num:''),{method:hay.length?'PATCH':'POST',body:JSON.stringify({version:num,url,forzar})});
+   alert('Publicado');ir(version)},'');
+ return[card(E('h2',{textContent:'Nueva actualización'}),n,apk,u,E('label',{},fz,' 🔒 Forzar actualización'),publicar,estado),
+  ...l.map(x=>card(E('b',{textContent:'v'+x.version+(x.forzar?' · 🔒 Obligatoria':'')}),txt(x.url,'sub'),
+   btn(x.forzar?'Dejar de forzar':'Forzar esta versión',async()=>{if(!x.forzar&&!confirm(`Se bloquearán las versiones anteriores a la ${x.version}. ¿Forzar?`))return;
+    const r=await api('/rest/v1/app_version?version=eq.'+x.version,{method:'PATCH',body:JSON.stringify({forzar:!x.forzar}),headers:{Prefer:'return=representation'}});
+    if(!r?.length)throw Error('Sin permiso. Ejecuta SociApp_v57.sql en Supabase.');ir(version)})))]}
+async function moderadores(){const l=await api('/rest/v1/moderadores?select=*'),n=await nombres(l.map(x=>x.user_id));
+ return[txt('Para agregar uno: Usuarios → Gestionar → Permisos de moderador.','sub'),...l.map(x=>card(E('b',{textContent:n(x.user_id)}),txt((x.permisos||[]).map(p=>PERMISOS[p]||p).join(', '),'sub'),btn('Editar permisos',()=>ir(permisos(x.user_id,n(x.user_id))))))]}
+
+const permisos=(id,nombre)=>async function(){const[a]=await api('/rest/v1/moderadores?select=permisos&user_id=eq.'+id);
+ const cs=Object.entries(PERMISOS).map(([value,t])=>{const i=E('input',{type:'checkbox',value,checked:!!a?.permisos?.includes(value)});return[i,E('label',{},i,' '+t)]});
+ return[E('h2',{textContent:'Permisos de '+nombre}),...cs.map(c=>c[1]),btn('Guardar',async()=>{await rpc('admin_moderador',{u:id,perms:cs.filter(c=>c[0].checked).map(c=>c[0].value)});ir(moderadores)},'')]};
+
+async function historial(){const l=await api('/rest/v1/admin_log?select=*&order=id.desc&limit=100'),n=await nombres(l.flatMap(x=>[x.admin,x.objetivo]));
+ return l.length?l.map(x=>card(E('b',{textContent:n(x.admin)+': '+x.accion}),txt((x.objetivo?n(x.objetivo)+' · ':'')+fecha(x.creado),'sub'),txt(x.detalle))):[txt('Sin actividad.')]}
+
+async function seguridad(){const l=await rpc('ac_panel');
+ return l.length?l.map(x=>card(E('b',{textContent:(x.name||'Usuario')+' · '+x.tipo}),txt(x.detalle,'sub'),txt(fecha(x.created_at),'sub'),btn('Quitar bloqueo',async()=>{if(confirm('¿Quitar el bloqueo?')){await rpc('ac_liberar',{u:x.user_id});ir(seguridad)}}))):[txt('Sin eventos.')]}
+
+s?inicio().catch(e=>{fail(e);salir()}):login();
+</script></body></html>
